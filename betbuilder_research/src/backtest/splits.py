@@ -36,6 +36,8 @@ class TimeSplitConfig:
 
         if self.step_days is None:
             self.step_days = self.test_window_days
+        if self.step_days <= 0:
+            raise ValueError("step_days must be positive")
 
 
 def time_based_splits(
@@ -64,13 +66,14 @@ def time_based_splits(
     )
 
     # Sort by date and preserve original index
-    df_sorted = df.sort_values(cfg.date_col).reset_index(drop=False)
-
-    # Ensure date column is datetime.date
-    if not isinstance(df_sorted[cfg.date_col].iloc[0], pd.Timestamp):
-        all_dates = pd.to_datetime(df_sorted[cfg.date_col]).dt.date
-    else:
-        all_dates = df_sorted[cfg.date_col].dt.date
+    if df.empty:
+        return
+    dates = pd.to_datetime(df[cfg.date_col], errors="raise")
+    if dates.isna().any():
+        raise ValueError("Every observation needs a game date.")
+    df_sorted = pd.DataFrame({"index": df.index, "date": dates.dt.date.to_numpy()})
+    df_sorted = df_sorted.sort_values("date", kind="stable")
+    all_dates = df_sorted["date"]
 
     unique_dates = sorted(all_dates.unique())
 
@@ -94,7 +97,7 @@ def time_based_splits(
         test_end = train_end + timedelta(days=cfg.test_window_days)
 
         # Check if we have enough data for this fold
-        if test_end > last_date:
+        if test_end > last_date + timedelta(days=1):
             break
 
         # Create masks
@@ -148,12 +151,14 @@ def expanding_window_splits(
         f"initial_train={cfg.train_window_days}d, test={cfg.test_window_days}d"
     )
 
-    df_sorted = df.sort_values(cfg.date_col).reset_index(drop=False)
-
-    if not isinstance(df_sorted[cfg.date_col].iloc[0], pd.Timestamp):
-        all_dates = pd.to_datetime(df_sorted[cfg.date_col]).dt.date
-    else:
-        all_dates = df_sorted[cfg.date_col].dt.date
+    if df.empty:
+        return
+    dates = pd.to_datetime(df[cfg.date_col], errors="raise")
+    if dates.isna().any():
+        raise ValueError("Every observation needs a game date.")
+    df_sorted = pd.DataFrame({"index": df.index, "date": dates.dt.date.to_numpy()})
+    df_sorted = df_sorted.sort_values("date", kind="stable")
+    all_dates = df_sorted["date"]
 
     unique_dates = sorted(all_dates.unique())
 
@@ -172,7 +177,7 @@ def expanding_window_splits(
     while True:
         test_end = train_end + timedelta(days=cfg.test_window_days)
 
-        if test_end > last_date:
+        if test_end > last_date + timedelta(days=1):
             break
 
         # Training set always starts from first_date
